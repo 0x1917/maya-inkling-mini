@@ -1,0 +1,9 @@
+# Paths that reach the image, as git pathspecs. docker-build.yml publishes only when one of these changed since the
+# last release tag. docker/build.sh builds from `git archive` of the whole tree and the Dockerfile copies all of it
+# (COPY . /src), so everything counts except CI and what the Dockerfile deletes from the runtime image.
+.
+:(exclude).github
+:(exclude)tests
+:(exclude)bench
+:(exclude)ref
+:(exclude)third_party/wheels
