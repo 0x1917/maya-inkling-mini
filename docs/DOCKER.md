@@ -88,7 +88,8 @@ at the first failed check, before anything is pushed. None of the checks needs a
 
 ## Running it
 
-The image has no entrypoint. Its default command prints `serve/server.py --help`.
+Upstream's image has no entrypoint. This repository's adds one for Inkling 2 Mini
+([below](#inkling-2-mini)); for another model, override it with `--entrypoint /opt/maya/.venv/bin/python`.
 
 **The setup doesn't run in it.** `./maya.sh` checks for the CUDA toolkit (`nvcc`) and `g++` before anything else. The
 image is built on NVIDIA's runtime image, which has neither, so the setup stops there, even though the engines are
@@ -114,3 +115,63 @@ For `./maya.sh` to set up inside the container, an image would need the CUDA too
 instead of the runtime one) and a place outside `/opt/maya` for the configs. It would also have to write
 `build/MAYA-BUILD.json`, so the setup finds the compiled engines and doesn't compile them again. That would be the next
 step towards an official image.
+
+## Inkling 2 Mini
+
+This repository's additions to the recipe above: `maya-ik2` is built with the other engines, `maya-vision` (the CPU
+image encoder) as the README builds it, and [`docker/entrypoint.sh`](../docker/entrypoint.sh) is the image's
+entrypoint. `docker/build.sh` is upstream's, unchanged:
+
+```bash
+docker/build.sh --image maya-inkling-mini --archs "86"     # maya-inkling-mini:<version>-cuda13; 86 = RTX 30
+docker tag maya-inkling-mini:<version>-cuda13 maya-inkling-mini:latest
+```
+
+`maya-ik2` needs `sm_80` or newer: CMake leaves it out for older architectures in the list.
+
+On its first start the entrypoint downloads what the config names into `/data/models` (about 18.8 GB for `ik2-mini`:
+the weights, the drafter and the image encoder's `mmproj`), builds the tokenizer into `/data/ik2`, then starts the
+server. Later starts take about 10 s. Talk to `http://<host>:18000/v1` with any OpenAI or Anthropic client, model
+`inkling-2-mini`. `GET /health` is the container's health check.
+
+```bash
+docker run -d --name maya --gpus all --ulimit memlock=-1 \
+  -p 18000:18000 -v /path/to/maya-data:/data \
+  -e CONFIG=ik2-mini -e MAX_CONTEXT=131072 \
+  maya-inkling-mini:latest
+```
+
+| Variable        | Default      | What it does                                                                                             |
+|-----------------|--------------|----------------------------------------------------------------------------------------------------------|
+| `CONFIG`        | `ik2-mini`   | a config of [`docs/inkling2-mini/`](inkling2-mini/) by name, or the path of your own (put it in `/data`) |
+| `MAX_CONTEXT`   | the config's | replaces `--max-context`. Less context takes less VRAM                                                   |
+| `PARALLEL`      | none         | adds `--parallel N`: 2 to 8 concurrent requests, one GPU                                                 |
+| `IDLE_UNLOAD`   | `0` (never)  | seconds without a request before the engine stops and gives its VRAM back; the next request reloads it   |
+| `PORT`          | `18000`      | the server's port in the container                                                                       |
+| `PUID`/`PGID`   | `99`/`100`   | the owner of the files the container writes in `/data` (Unraid's `nobody:users`)                         |
+| `MAYA_API_KEY`  | none         | require this key on `/v1/*` (`Authorization: Bearer …` or `x-api-key`)                                   |
+
+Any other variable reaches the engine as is, for example `IK2_SLOT_RAM_GB=4` (at most 4 GiB of RAM for parked
+conversations). Arguments after the image name go to `serve/server.py`.
+
+**VRAM is held the whole time the engine runs.** It allocates the weights and the KV cache for the whole
+`--max-context` at start (16 KB a token, FP8), so `MAX_CONTEXT` is the knob: `65536` takes about 21 GiB against 23.8 at
+262144. If not every expert fits, the engine keeps some in host RAM at about half speed; look for `resident: every
+expert in VRAM` in `docker logs`. On a card shared with other containers (Plex, Jellyfin, Immich), lower `MAX_CONTEXT`
+or set `IDLE_UNLOAD` (for example `600`).
+
+### On Unraid
+
+*Docker* → *Add Container*, switch on *Advanced View*:
+
+| Field                | Value                                                                                   |
+|----------------------|-----------------------------------------------------------------------------------------|
+| Repository           | `maya-inkling-mini:latest` (built on the server), or your registry's name               |
+| Extra Parameters     | `--gpus=all --ulimit memlock=-1` (both required)                                        |
+| Port                 | container `18000` → host `18000`                                                        |
+| Path                 | container `/data` → `/mnt/user/appdata/maya` (a cache pool share)                       |
+| Variables, suggested | `MAX_CONTEXT` = `65536`, `IK2_SLOT_RAM_GB` = `4`, `MAYA_API_KEY`                        |
+| Variables, optional  | `CONFIG`, `PARALLEL`, `IDLE_UNLOAD`, `PUID`/`PGID` (the table above)                    |
+
+Built on the server itself, the image lands in the server's own Docker, where *Repository* `maya-inkling-mini:latest`
+finds it. A rebuild recompiles only what changed (ccache in Docker's build cache; `docker builder prune -a` clears it).

@@ -9,7 +9,11 @@
 #     runs on CPUs without AVX-512 (Maya's own AVX-512 kernels are compiled per file and picked at run time anyway);
 #   - CMAKE_CUDA_ARCHITECTURES from CUDA_ARCHITECTURES (one cubin per architecture, plus its PTX) instead of the
 #     PC's own cards.
-# Text only: the vision encoder and the DFlash2 drafter are not built or fetched.
+# The DFlash2 drafter is not built or fetched.
+#
+# maya-inkling-mini additions (marked "inkling:" below): the maya-ik2 engine next to the other three, the CPU image
+# encoder maya-vision (tools/vision, against the same pinned llama.cpp), and an entrypoint that fetches an
+# Inkling 2 Mini config's files into /data and starts the server (docker/entrypoint.sh, docs/DOCKER.md).
 
 # CUDA 13 builds sm_75 and newer; Volta (sm_70) needs CUDA 12 (docker/build.sh --cuda 12)
 ARG CUDA_VERSION=13.0.0
@@ -42,26 +46,35 @@ RUN cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DMAYA_NATIVE_EXPERTS=ON -DMAYA_BUILD_TESTS=OFF -DMAYA_PORTABLE=ON \
         -DMAYA_GGML_DIR=/llama.cpp \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
-# The three engines: maya (GLM-5.3-Flash), maya-ds4 (DeepSeek-V4.1-Flash-1017) and maya-mm3 (MiniMax-M3.1-Flash).
-# The ccache statistics go to the build log.
+# inkling: the image encoder, as the README builds it (tools/vision against the pinned llama.cpp), AVX2 baseline
+RUN cmake -S /src/tools/vision -B /build-vision -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DLLAMA_DIR=/llama.cpp -DMAYA_PORTABLE=ON \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+# The engines: maya (GLM-5.3-Flash), maya-ds4 (DeepSeek-V4.1-Flash-1017), maya-mm3 (MiniMax-M3.1-Flash) and
+# (inkling) maya-ik2 (Inkling 2 Mini), then (inkling) maya-vision. The ccache statistics go to the build log.
 RUN --mount=type=cache,id=project-maya-ccache,target=/root/.cache/ccache \
     ccache --zero-stats >/dev/null; \
     jobs="${JOBS:-$(( $(nproc) / 2 ))}"; [ "$jobs" -ge 1 ] || jobs=1; \
-    for t in maya maya-ds4 maya-mm3; do cmake --build /build --target "$t" -j "$jobs" || exit 1; done; \
+    for t in maya maya-ds4 maya-mm3 maya-ik2; do cmake --build /build --target "$t" -j "$jobs" || exit 1; done; \
+    cmake --build /build-vision --target maya-vision -j "$jobs" || exit 1; \
     ccache --show-stats
 # The CPU settings and the CUDA architectures the tree was configured with, read from CMakeCache.txt for
 # docker/build.sh's checks
-RUN mkdir -p /out/bin && for t in maya maya-ds4 maya-mm3; do cp "/build/$t" "/out/bin/$t" || exit 1; done \
+RUN mkdir -p /out/bin /out/build-vision/bin \
+    && for t in maya maya-ds4 maya-mm3 maya-ik2; do cp "/build/$t" "/out/bin/$t" || exit 1; done \
+    && cp /build-vision/bin/maya-vision /out/build-vision/bin/ \
     && grep -E '^(MAYA_PORTABLE|GGML_NATIVE|GGML_AVX[A-Z0-9_]*|GGML_FMA|GGML_F16C|GGML_BMI2|GGML_AMX_[A-Z0-9_]*):' \
          /build/CMakeCache.txt > /out/cpu-flags.txt \
     && sed -n 's/^CMAKE_CUDA_ARCHITECTURES:[A-Z]*=//p' /build/CMakeCache.txt > /out/cuda-architectures.txt
 
 FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04
 # MAYA_UPDATE_CHECK=0: the dashboard's self-update is a git fast-forward, which an image can't do
+# inkling: HF_HOME on the /data volume, so the entrypoint's downloads cache there
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 LANG=C.UTF-8 \
-    MAYA_UPDATE_CHECK=0
+    MAYA_UPDATE_CHECK=0 HF_HOME=/data/hf-cache
+# inkling: libgomp1, maya-ik2's CPU path uses OpenMP
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates python3 python3-venv \
+        ca-certificates libgomp1 python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 # The release's files, less what only the tests, the benches and the HIP build use. The server (serve/server.py)
@@ -83,16 +96,26 @@ assert len(found) == 1, "setup.py: expected one PY_PACKAGES list"
 packages = [p for p in ast.literal_eval(found[0])
             if re.split(r"[<>=!~;\[ ]", p, maxsplit=1)[0].lower() not in ("cmake", "ninja")]
 assert "numpy" in packages, packages
-print("\n".join(packages))
+# inkling: plus huggingface_hub, for the entrypoint's `hf download`
+print("\n".join(packages + ["huggingface_hub"]))
 PY
 RUN python3 -m venv /opt/maya/.venv \
     && /opt/maya/.venv/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/maya/.venv/bin/pip install --no-cache-dir -r /opt/maya/image/py-packages.txt \
     && /opt/maya/.venv/bin/pip freeze > /opt/maya/image/pip-freeze.txt
-# the engines where maya.py's setup puts them: build/maya, build/maya-ds4, build/maya-mm3
+# the engines where maya.py's setup puts them: build/maya, build/maya-ds4, build/maya-mm3, (inkling) build/maya-ik2
 COPY --from=build /out/bin/ /opt/maya/build/
+# inkling: the image encoder where the README builds it (the configs name build-vision/bin/maya-vision)
+COPY --from=build /out/build-vision/ /opt/maya/build-vision/
 COPY --from=build /out/cpu-flags.txt /out/cuda-architectures.txt /opt/maya/image/
 
 WORKDIR /opt/maya
-# No entrypoint: the image serves a pack and a config made for it (docs/DOCKER.md, "Running it")
-CMD ["/opt/maya/.venv/bin/python", "/opt/maya/serve/server.py", "--help"]
+# inkling: the Inkling 2 Mini configs name models/... and ik2/tokenizer relative to the checkout: both live on the
+# /data volume. The entrypoint fetches a config's files there and starts the server (docs/DOCKER.md, "Inkling 2 Mini").
+RUN ln -s /data/models /opt/maya/models && ln -s /data/ik2 /opt/maya/ik2 \
+    && install -m 755 /opt/maya/docker/entrypoint.sh /usr/local/bin/maya-entrypoint
+VOLUME /data
+EXPOSE 18000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30m --retries=3 \
+    CMD python3 -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '18000'), timeout=4)"
+ENTRYPOINT ["/usr/local/bin/maya-entrypoint"]
