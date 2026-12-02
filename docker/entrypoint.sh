@@ -45,7 +45,11 @@ if idle:
     cfg["idle_unload_s"] = int(idle)
 json.dump(cfg, open(sys.argv[2], "w", encoding="utf-8"), indent=1)
 vision = cfg.get("vision") or {}
-files = [a for a in args + [vision.get("mmproj"), vision.get("model")] if isinstance(a, str) and a.startswith("models/")]
+# Inkling 2's encoder reads pictures from the mmproj alone; a text model makes the pinned llama.cpp's maya-vision stop
+# ("cannot open the text model": its libllama has no inkling2 architecture, serve/server.py's Vision and
+# tools/vision/inkling2v_patch.py)
+vision.pop("model", None)
+files =[a for a in args + [vision.get("mmproj"), vision.get("model")] if isinstance(a, str) and a.startswith("models/")]
 print("\n".join(sorted(set(f[len("models/"):] for f in files))))
 PY
 )"

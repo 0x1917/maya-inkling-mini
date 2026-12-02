@@ -46,8 +46,11 @@ RUN cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DMAYA_NATIVE_EXPERTS=ON -DMAYA_BUILD_TESTS=OFF -DMAYA_PORTABLE=ON \
         -DMAYA_GGML_DIR=/llama.cpp \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
-# inkling: the image encoder, as the README builds it (tools/vision against the pinned llama.cpp), AVX2 baseline
-RUN cmake -S /src/tools/vision -B /build-vision -G Ninja -DCMAKE_BUILD_TYPE=Release \
+# inkling: the image encoder as maya.py's compile_vision builds it: the pinned llama.cpp's mtmd with GLM-5.3-Flash's
+# and Inkling 2's vision towers patched in (idempotent, mtmd only), then tools/vision on the CPU, AVX2 baseline
+RUN python3 /src/tools/vision/glm5next_patch.py /llama.cpp \
+    && python3 /src/tools/vision/inkling2v_patch.py /llama.cpp \
+    && cmake -S /src/tools/vision -B /build-vision -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DLLAMA_DIR=/llama.cpp -DMAYA_PORTABLE=ON \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 # The engines: maya (GLM-5.3-Flash), maya-ds4 (DeepSeek-V4.1-Flash-1017), maya-mm3 (MiniMax-M3.1-Flash) and
