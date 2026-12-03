@@ -13,9 +13,12 @@
 name: docker-build
 
 on:
-  # Every push builds, on any branch. What publishes is decided by the scope
-  # step, which requires main AND a diff in the build inputs.
+  # Pushes to main only: work happens on main, and a tag push (such as a
+  # release tag made by hand) must not start a multi-hour build that can not
+  # publish. What publishes is decided by the scope step, which requires a diff
+  # in the build inputs.
   push:
+    branches: [main]
   pull_request:
   # Manual run. `force_publish=true` marks the build publishable even though
   # nothing changed (a dispatch is never diffed); that is how a rebuild on a
