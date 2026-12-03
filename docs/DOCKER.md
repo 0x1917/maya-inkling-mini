@@ -127,7 +127,10 @@ docker/build.sh --image maya-inkling-mini --archs "86"     # maya-inkling-mini:<
 docker tag maya-inkling-mini:<version>-cuda13 maya-inkling-mini:latest
 ```
 
-`maya-ik2` needs `sm_80` or newer: CMake leaves it out for older architectures in the list.
+`maya-ik2` needs `sm_80` or newer: CMake leaves it out for older architectures in the list. The published image,
+`0x1917/maya-inkling-mini`, is built in CI for the architectures in
+[`docker/cuda-architectures`](../docker/cuda-architectures) (`80;86;89;120`: A100, RTX 30, RTX 40, and RTX 50), without
+RTX 20's `75`, which only the other engines could use.
 
 On its first start the entrypoint downloads what the config names into `/data/models` (about 18.8 GB for `ik2-mini`:
 the weights, the drafter and the image encoder's `mmproj`), builds the tokenizer into `/data/ik2`, then starts the

@@ -1,0 +1,4 @@
+# The CUDA architectures the published image is built for (CI passes this to docker/build.sh --archs): build.sh's
+# CUDA 13 default less 75 (RTX 20), which maya-ik2 can't run on (it needs sm_80) and only the other engines would use.
+# 80 = A100, 86 = RTX 30 and A-series, 89 = RTX 40 and L4/L40, 120 = RTX 50.
+80;86;89;120

@@ -193,7 +193,9 @@ jobs:
           SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
-          docker/build.sh --check-only maya-inkling-mini:test --ref "$SHA"
+          # A build from before docker/cuda-architectures existed used build.sh's default
+          ARCHS=$(git show "$SHA:docker/cuda-architectures" 2>/dev/null | grep -vE '^[[:space:]]*(#|$)' || true)
+          docker/build.sh --check-only maya-inkling-mini:test --ref "$SHA" ${ARCHS:+--archs "$ARCHS"}
           bash .github/scripts/smoke-test.sh maya-inkling-mini:test
 
       # Computed from read-only git state BEFORE anything is pushed.

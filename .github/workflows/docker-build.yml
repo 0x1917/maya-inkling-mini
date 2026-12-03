@@ -5,8 +5,8 @@
 # small metadata file, and `docker-publish.yml` picks that up via
 # `workflow_run`. Secrets stay in the publish workflow.
 #
-# The build is upstream's own: docker/build.sh (CUDA 13, its default CUDA
-# architectures) builds the image and runs its GPU-free checks, then
+# The build is upstream's own: docker/build.sh (CUDA 13, the architectures in
+# docker/cuda-architectures) builds the image and runs its GPU-free checks, then
 # .github/scripts/smoke-test.sh checks this fork's additions (maya-ik2,
 # maya-vision, the entrypoint). The version is the tree's VERSION file.
 
@@ -41,9 +41,9 @@ env:
 
 jobs:
   build:
-    name: build
+    name: docker-build
     runs-on: ubuntu-26.04
-    # nvcc compiles four engines for five CUDA architectures on a 4-core runner;
+    # nvcc compiles four engines for four CUDA architectures on a 4-core runner;
     # GitHub's ceiling for a hosted job is 6 hours.
     timeout-minutes: 355
     steps:
@@ -136,10 +136,14 @@ jobs:
             {"ccache": {"target": "/root/.cache/ccache", "id": "project-maya-ccache"}}
 
       # --ref: build.sh otherwise prefers the tag v<VERSION>, which after the
-      # first publish is the last release, not this commit. --jobs 3: nvcc takes
-      # 2-4 GB a job and the runner has 16 GB.
+      # first publish is the last release, not this commit. --archs: from
+      # docker/cuda-architectures (a build input, so changing it publishes).
+      # --jobs 3: nvcc takes 2-4 GB a job and the runner has 16 GB.
       - name: Build the image and run upstream's checks
-        run: docker/build.sh --ref "$GITHUB_SHA" --image maya-inkling-mini --jobs 3
+        run: |
+          set -euo pipefail
+          ARCHS=$(grep -vE '^[[:space:]]*(#|$)' docker/cuda-architectures)
+          docker/build.sh --ref "$GITHUB_SHA" --image maya-inkling-mini --archs "$ARCHS" --jobs 3
 
       # build.sh labels the image as Project Maya's (title, source, "text only");
       # these describe what this fork publishes. A label-only build adds no layer.
