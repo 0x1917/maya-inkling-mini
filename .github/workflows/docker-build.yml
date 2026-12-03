@@ -115,6 +115,26 @@ jobs:
           docker image prune -af >/dev/null
           df -h /
 
+      # The Dockerfile compiles through ccache into a BuildKit cache mount
+      # (id=project-maya-ccache), which dies with the runner. These two steps
+      # carry it between runs in the Actions cache: restored and injected into
+      # the mount here, extracted and saved by their post steps (in reverse
+      # order, so the extraction runs first). The next build recompiles only the
+      # files whose inputs changed. A branch reads main's cache; main never
+      # reads a branch's.
+      - name: Restore the compiler cache
+        uses: actions/cache@v6
+        with:
+          path: ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+
+      - name: Inject the compiler cache into BuildKit
+        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
+        with:
+          cache-map: |
+            {"ccache": {"target": "/root/.cache/ccache", "id": "project-maya-ccache"}}
+
       # --ref: build.sh otherwise prefers the tag v<VERSION>, which after the
       # first publish is the last release, not this commit. --jobs 3: nvcc takes
       # 2-4 GB a job and the runner has 16 GB.
