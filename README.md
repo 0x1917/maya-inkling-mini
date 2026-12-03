@@ -10,6 +10,16 @@
 <a href="https://huggingface.co/unsloth/Inkling-2-Mini-GGUF"><b>Unsloth Weights</b></a>
 </p>
 
+<p align="center">
+<a href="https://hub.docker.com/r/0x1917/maya-inkling-mini"><img alt="Version" src="https://img.shields.io/docker/v/0x1917/maya-inkling-mini"></a>
+<a href="https://github.com/0x1917/maya-inkling-mini/actions/workflows/docker-build.yml"><img alt="Build" src="https://github.com/0x1917/maya-inkling-mini/actions/workflows/docker-build.yml/badge.svg"></a>
+<a href="https://github.com/0x1917/maya-inkling-mini/actions/workflows/docker-lint.yml"><img alt="Lint" src="https://github.com/0x1917/maya-inkling-mini/actions/workflows/docker-lint.yml/badge.svg"></a>
+<a href="https://hub.docker.com/r/0x1917/maya-inkling-mini"><img alt="Pulls" src="https://img.shields.io/docker/pulls/0x1917/maya-inkling-mini"></a>
+<a href="https://hub.docker.com/r/0x1917/maya-inkling-mini"><img alt="Image size" src="https://img.shields.io/docker/image-size/0x1917/maya-inkling-mini"></a>
+<a href="docs/DOCKER.md#inkling-2-mini"><img alt="Platform" src="https://img.shields.io/badge/platform-linux%2Famd64-blue?logo=linux&logoColor=white"></a>
+<a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/0x1917/maya-inkling-mini"></a>
+</p>
+
 ## Speed on ONE RTX 3090 (24 GB, 300 W)
 
 All quants stay 100% resident in 24 GB VRAM (`resident: every expert in VRAM`) with FP8 KV (`IK2_KV=fp8`) and DSpark drafting (`128K` context in the benchmark table below; `262K` + DSpark also fits with `6.7–8.9 GiB` headroom on GSQ-RCO):
